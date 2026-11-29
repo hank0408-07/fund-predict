@@ -1241,53 +1241,49 @@ async function go(force){
   return fetchLive(true);
 }
 async function fetchLive(showStatus){
+  NAV_DATE='';
   try{
     if(showStatus)S('status').textContent='拉取最新净值…';
-    const funds=await quotes();
-    if(showStatus)S('status').textContent='净值OK '+funds.length+'只，并行分析中…';
-    // 并行分批（JSONP独立回调，可安全并发），速度快
+    const funds=SNAPSHOT.data||[];
+    if(showStatus)S('status').textContent='共 '+funds.length+' 只，实时拉取中…';
+    // 全部走实时JSONP接口，一次拿到最新净值+涨跌幅+21日历史
     const analyzed=[];
     const BATCH=14;
     for(let i=0;i<funds.length;i+=BATCH){
       const slice=funds.slice(i,i+BATCH);
-      const res=await Promise.all(slice.map(async f=>{
+      const res=await Promise.all(slice.map(async meta=>{
         try{
-          const pts=await kline(f.code);
+          const pts=await kline(meta.code);
           if(!pts.length)return null;
           const c=pts.map(x=>x.v);
-          const p=predict(c),pb=predictPullback(c,f.code);
-          if(p&&pb)return {...f,...p,pb,navDate:pts[pts.length-1].d};
-        }catch(e){}
-        return null;
+          const p=predict(c),pb=predictPullback(c,meta.code);
+          if(!p||!pb)return null;
+          // 用实时净值算涨跌幅，覆盖快照旧值
+          const last=c[c.length-1],prev=c[c.length-2];
+          const chg=prev?(last/prev-1)*100:meta.chg;
+          return {...meta,price:last,chg:Math.round(chg*100)/100,...p,pb,
+                  navDate:pts[pts.length-1].d};
+        }catch(e){return null}
       }));
       res.forEach(r=>{if(r)analyzed.push(r)});
-      const done=Math.min(i+BATCH,funds.length);
-      S('status').textContent='实时刷新中 '+done+'/'+funds.length+'…';
+      S('status').textContent='实时刷新中 '+Math.min(i+BATCH,funds.length)+'/'+funds.length+'…';
     }
-    try{localStorage.setItem(CACHE_KEY,JSON.stringify({t:Date.now(),data:analyzed}))}catch(e){}
-    const D=markPullback(analyzed);
-    animNum(S('statFunds'),D.length);
-    animNum(S('statUp'),D.filter(x=>x.prob>=60).length);
-    animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
-    if(D.length){
+    if(analyzed.length){
+      try{localStorage.setItem(CACHE_KEY,JSON.stringify({t:Date.now(),data:analyzed}))}catch(e){}
+      const D=markPullback(analyzed);
+      animNum(S('statFunds'),D.length);
+      animNum(S('statUp'),D.filter(x=>x.prob>=60).length);
+      animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
       ALL_DATA=D;
-      renderOutlook(D);
-      renderBuy(D);
-      renderTop(D);
-      renderPull(D);
-      renderFix(D);
-      renderWatch(D);
-      renderSprint(D);
-      renderUpDown(D);
-      renderFav(); renderHold();
+      renderOutlook(D);renderBuy(D);renderTop(D);renderPull(D);renderFix(D);
+      renderWatch(D);renderSprint(D);renderUpDown(D);renderFav();renderHold();
       const latestDate=(D[0]&&D[0].navDate)?D[0].navDate:'';
-      S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+((latestDate)?'（净值日 '+latestDate+'）':'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
+      S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+(latestDate?'（净值日 '+latestDate+'）':'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
     }else{
-      // 实时没拿到数据，保留当前快照显示
-      S('status').innerHTML='<span style="color:#ffb457">净值数据暂不可用，显示已缓存数据</span>';
+      S('status').innerHTML='<span style="color:#ffb457">实时数据暂不可用，显示快照</span>';
     }
   }catch(e){
-    S('status').innerHTML='<span class="err">净值同步失败，显示缓存 · '+e.message+'</span>';
+    S('status').innerHTML='<span class="err">同步失败 · '+e.message+'</span>';
   }
 }
 // 每5分钟后台静默刷新一次实时数据
@@ -1343,7 +1339,7 @@ function renderTop(analyzed){
     const pc=f.prob>=65?'p-hi':f.prob>=55?'p-mi':'p-lo';
     const v=f.prob>=70?'下周很可能涨':f.prob>=60?'下周偏涨':f.prob>=50?'涨跌各半':'暂时观望';
     const bigPull=f.pb&&f.pb.level==='big';
-    const canBuy=(f.prob>=60&&f.chg<4&&!bigPull);
+    const canBuy=(f.prob>=55&&f.chg<4&&!bigPull);
     const buy=canBuy?'✓ 推荐今日买':'✕ 别买';
     // 别买时注明何时可买（大白话）
     let buyHint='';
@@ -1396,7 +1392,7 @@ function renderWatch(analyzed){
     const code=codes[0];
     const f=analyzed.find(x=>x.code===code);
     const chg=f?f.chg:null;
-    const buy=f?(f.prob>=60&&f.chg<4&&!(f.pb&&f.pb.level==='big')):null;
+    const buy=f?(f.prob>=55&&f.chg<4&&!(f.pb&&f.pb.level==='big')):null;
     const chgCls=chg>0?'color:#ff5e7e':chg<0?'color:#4dd4ac':'color:#8892b8';
     h+='<div class="watch-row"'+(f?' data-code="'+code+'"':'')+'>'+
       '<span class="watch-nick">'+(icons[name]||'📌')+' '+name+'板块</span>'+
@@ -1945,7 +1941,7 @@ async function openDetail(code){
   S('dSec').textContent=f.sec||'综合';
   S('dM3').textContent=(f.m3>=0?'+':'')+f.m3+'%';
   S('dM3').style.color=f.m3>=0?'#ff5e7e':'#4dd4ac';
-  const buy=f.prob>=60&&f.chg<4&&!(f.pb&&f.pb.level==='big');
+  const buy=f.prob>=55&&f.chg<4&&!(f.pb&&f.pb.level==='big');
   S('dBuy').textContent=buy?'✅ 能买':'⚠️ 观望';
   S('dBuy').style.color=buy?'#4dd4ac':'#ffb457';
 
