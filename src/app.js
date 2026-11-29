@@ -1133,6 +1133,20 @@ async function quotes(){
   // 场外基金：净值T+1更新，用内置快照的最新净值
   return (SNAPSHOT.data||[]).map(x=>({full:x.full,code:x.code,price:x.price,chg:x.chg}));
 }
+function buyStatus(code){
+  return new Promise(resolve=>{
+    const cb='_bs_'+Math.random().toString(36).slice(2);
+    const sc=document.createElement('script');
+    sc.src='https://fundmobapi.eastmoney.com/FundMNewApi/FundMNBasicInformation?FCODE='+code+'&callback='+cb+'&deviceid=1&plat=Iphone&appType=ztjj&product=EFund&version=6.2.8&_='+Date.now();
+    let done=false;
+    const finish=v=>{if(done)return;done=true;delete window[cb];sc.remove();resolve(v||'')};
+    window[cb]=(j)=>{try{finish((j&&j.Datas&&j.Datas.SGZT)||'')}catch(e){finish('')}};
+    sc.onerror=()=>finish('');
+    document.head.appendChild(sc);
+    setTimeout(()=>finish(''),8000);
+  });
+}
+
 function kline(code){
   // 天天基金App接口JSONP：并行安全（独立回调），返回 [{d:日期, v:净值}]
   return new Promise(resolve=>{
@@ -1253,7 +1267,7 @@ async function fetchLive(showStatus){
       const slice=funds.slice(i,i+BATCH);
       const res=await Promise.all(slice.map(async meta=>{
         try{
-          const pts=await kline(meta.code);
+          const [pts,sgzt]=await Promise.all([kline(meta.code),buyStatus(meta.code)]);
           if(!pts.length)return null;
           const c=pts.map(x=>x.v);
           const p=predict(c),pb=predictPullback(c,meta.code);
@@ -1262,7 +1276,7 @@ async function fetchLive(showStatus){
           const last=c[c.length-1],prev=c[c.length-2];
           const chg=prev?(last/prev-1)*100:meta.chg;
           return {...meta,price:last,chg:Math.round(chg*100)/100,...p,pb,
-                  navDate:pts[pts.length-1].d};
+                  navDate:pts[pts.length-1].d,sgzt};
         }catch(e){return null}
       }));
       res.forEach(r=>{if(r)analyzed.push(r)});
@@ -1321,7 +1335,7 @@ function renderSprint(analyzed){
     const verdict=buy?(sc>=40?'冲+10% 概率高':sc>=30?'值得买 潜力不错':'值得买'):'观望';
     const vCls=buy?(sc>=40?'color:#ff5e7e;font-weight:800':sc>=30?'color:#ffb457;font-weight:800':'color:#4dd4ac'):'color:#8892b8';
     h+='<div class="item" data-code="'+f.code+'" style="animation-delay:'+(i*40)+'ms"><div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
-      '<div class="info"><div class="fname">'+nick+'</div><div class="fdesc">'+f.code+' · '+dayLabel()+'<span style="'+chgCls+'">'+pct(f.chg)+'</span> · 近5日<span style="'+(f.c5>=0?'color:#ff5e7e':'color:#4dd4ac')+'">'+pct(f.c5)+'</span> · 3月<span style="'+m3Cls+'">'+(f.m3>=0?'+':'')+f.m3+'%</span></div></div>'+
+      '<div class="info"><div class="fname">'+nick+buyStatusTag(f)+'</div><div class="fdesc">'+f.code+' · '+dayLabel()+'<span style="'+chgCls+'">'+pct(f.chg)+'</span> · 近5日<span style="'+(f.c5>=0?'color:#ff5e7e':'color:#4dd4ac')+'">'+pct(f.c5)+'</span> · 3月<span style="'+m3Cls+'">'+(f.m3>=0?'+':'')+f.m3+'%</span></div></div>'+
       '<div class="probbox"><div class="prob" style="'+vCls+'">'+verdict+'</div><div class="plabel">冲刺分 '+Math.round(sc)+' · 看涨 '+f.prob+'%</div>'+
       '<div class="bar"><i style="width:'+Math.min(100,Math.round(sc)/0.7)+'%"></i></div></div></div>';
   });
@@ -1335,7 +1349,7 @@ function renderTop(analyzed){
   top.forEach((f,i)=>{
     const rk=i===0?'r1':i===1?'r2':i===2?'r3':'';
     const nick=NICK[f.code]||f.full;
-    const hot=f.chg>2?'<span class="badge b-hot">'+dayLabel()+'涨'+pct(f.chg)+'</span>':'';
+    const hot=(f.chg>2?'<span class="badge b-hot">'+dayLabel()+'涨'+pct(f.chg)+'</span>':'')+buyStatusTag(f);
     const pc=f.prob>=65?'p-hi':f.prob>=55?'p-mi':'p-lo';
     const v=f.prob>=70?'下周很可能涨':f.prob>=60?'下周偏涨':f.prob>=50?'涨跌各半':'暂时观望';
     const bigPull=f.pb&&f.pb.level==='big';
@@ -1380,7 +1394,7 @@ function renderBuy(analyzed){
     const nick=NICK[f.code]||f.full;
     const chgCls=f.chg>0?'color:#ff5e7e':f.chg<0?'color:#4dd4ac':'color:#8892b8';
     h+='<div class="item" data-code="'+f.code+'" style="animation-delay:'+(i*40)+'ms"><div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
-      '<div class="info"><div class="fname">'+nick+'</div><div class="fdesc">'+f.code+' · '+dayLabel()+' '+pct(f.chg)+'</div></div>'+
+      '<div class="info"><div class="fname">'+nick+buyStatusTag(f)+'</div><div class="fdesc">'+f.code+' · '+dayLabel()+' '+pct(f.chg)+'</div></div>'+
       '<div class="probbox"><div class="prob" style="color:#4dd4ac">推荐买</div><div class="plabel">下周概率 '+f.prob+'%</div></div></div>';
   });
   S('buyList').innerHTML=h||'<div class="load" style="color:#8892b8">今天没有特别合适的，建议观望</div>';bindItemEvents('buyList');
@@ -1546,8 +1560,29 @@ function drawChartOn(cv,points){
   S('chartMeta').textContent=ohlc[0].d+' ~ '+ohlc[ohlc.length-1].d+' · 最新 '+last.toFixed(3)+' · 区间 '+(chg>=0?'+':'')+chg.toFixed(1)+'% · 最低'+min.toFixed(3)+' 最高'+max.toFixed(3);
 }
 
+function calcSectors(analyzed){
+  if(!analyzed||!analyzed.length)return (SNAPSHOT.sectors||[]);
+  const groups={};
+  analyzed.forEach(x=>{
+    const sec=x.sec||'综合';
+    const m=Number(x.m3);
+    if(!isFinite(m))return;
+    (groups[sec]=groups[sec]||[]).push(m);
+  });
+  const out=[];
+  for(const [name,arr] of Object.entries(groups)){
+    if(arr.length<3)continue;
+    const avg=Math.round(arr.reduce((a,b)=>a+b,0)/arr.length*100)/100;
+    const rank=avg>8?'看好':(avg>-5?'一般':'观望');
+    out.push({name,avg,count:arr.length,rank});
+  }
+  out.sort((a,b)=>b.avg-a.avg);
+  return out.length?out:(SNAPSHOT.sectors||[]);
+}
+
 function renderOutlook(analyzed){
-  const secs=SNAPSHOT.sectors||[];
+  // 用传入的实时数据按板块重算动量排名（不再是写死的快照）
+  const secs=calcSectors(analyzed);
   if(!secs.length){S('outlookList').innerHTML='<div class="fav-empty">板块数据还没准备好</div>';return}
   try{drawRadar(secs)}catch(e){}
   const rankCls=r=>r==='看好'?'tag-good':r==='一般'?'tag-mid':'tag-wait';
@@ -1686,6 +1721,17 @@ function costPct(c,v){return c?((v-c)/c*100):0}
 // 全局数据（渲染时保存，供走势/自选/持仓用）
 let ALL_DATA=[],broadcastChannel=null;
 
+
+// 申购状态标签：限大额/暂停申购要标出来
+function buyStatusTag(f){
+  const g=f&&f.sgzt||'';
+  if(!g||g==='开放申购')return '';
+  let txt=g,color='#ffb457';
+  if(g.indexOf('暂停')>=0){txt='⛔ 暂停申购';color='#ff5e7e'}
+  else if(g.indexOf('限大额')>=0){txt='⚠ 限大额';color='#ffb457'}
+  else if(g.indexOf('封闭')>=0){txt='⛔ 封闭期';color='#ff5e7e'}
+  return '<span style="color:'+color+';font-size:10px;font-weight:700"> '+txt+'</span>';
+}
 // 统一净值日期标签：优先用数据里的真实净值日，避免周末显示"今日"
 let NAV_DATE='';
 function dayLabel(){
@@ -1942,7 +1988,7 @@ async function openDetail(code){
   S('dM3').textContent=(f.m3>=0?'+':'')+f.m3+'%';
   S('dM3').style.color=f.m3>=0?'#ff5e7e':'#4dd4ac';
   const buy=f.prob>=55&&f.chg<4&&!(f.pb&&f.pb.level==='big');
-  S('dBuy').textContent=buy?'✅ 能买':'⚠️ 观望';
+  S('dBuy').innerHTML=(buy?'✅ 能买':'⚠️ 观望')+buyStatusTag(f).replace(/<span[^>]*>/,'').replace(/<\/span>/,'');
   S('dBuy').style.color=buy?'#4dd4ac':'#ffb457';
 
   // 自选按钮状态
