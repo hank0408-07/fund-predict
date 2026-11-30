@@ -1085,7 +1085,8 @@ const S=(id)=>document.getElementById(id);
 /* ===== 登录系统 ===== */
 let avatar='';
 const AUTH_KEY='FUND_PRO_AUTH';
-const CACHE_KEY='FUND_PRO_CACHE';
+const CACHE_KEY='FUND_PRO_CACHE2';
+try{if(localStorage.getItem('FUND_PRO_CACHE')!==null)localStorage.removeItem('FUND_PRO_CACHE')}catch(e){}
 
 function renderAvatar(el,av){
   if(av&&av.startsWith('data:')){el.innerHTML='<img src="'+av+'" alt="头像">'}
@@ -1224,7 +1225,7 @@ async function go(force){
     animNum(S('statFunds'),D.length);
     animNum(S('statUp'),D.filter(x=>x.prob>=60).length);
     animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
-    ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSprint(D); renderUpDown(D); renderFav(); renderHold();
+    ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSprint(D); renderSecSprint(D); renderUpDown(D); renderFav(); renderHold();
     const emotion=calcMarketEmotion(D);renderEmotion(emotion);renderBacktestStats();
     if(snapStale){
       S('status').innerHTML='<span style="color:#ffb457">⚠ 快照日期 '+snapDate+' 已过期，正在强制拉取最新净值…</span>';
@@ -1245,7 +1246,7 @@ async function go(force){
         S('statFunds').textContent=D.length;
         S('statUp').textContent=D.filter(x=>x.prob>=60).length;
         S('statDown').textContent=D.filter(x=>x.pb.level==='big').length;
-        ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSprint(D); renderUpDown(D); renderFav(); renderHold();
+        ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSprint(D); renderSecSprint(D); renderUpDown(D); renderFav(); renderHold();
     const emotion=calcMarketEmotion(D);renderEmotion(emotion);renderBacktestStats();
         S('status').textContent='✓ 今日缓存 · '+new Date(c.t).toLocaleString('zh-CN');
         return;
@@ -1275,7 +1276,8 @@ async function fetchLive(showStatus){
           // 用实时净值算涨跌幅，覆盖快照旧值
           const last=c[c.length-1],prev=c[c.length-2];
           const chg=prev?(last/prev-1)*100:meta.chg;
-          return {...meta,price:last,chg:Math.round(chg*100)/100,...p,pb,
+          let vol=0;if(c.length>11){let t=0;for(let k=c.length-10;k<c.length;k++)t+=Math.abs(c[k]/c[k-1]-1)*100;vol=t/10}
+          return {...meta,price:last,chg:Math.round(chg*100)/100,...p,pb,vol:Math.round(vol*100)/100,
                   navDate:pts[pts.length-1].d,sgzt};
         }catch(e){return null}
       }));
@@ -1290,8 +1292,8 @@ async function fetchLive(showStatus){
       animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
       ALL_DATA=D;
       renderOutlook(D);renderBuy(D);renderTop(D);renderPull(D);renderFix(D);
-      renderWatch(D);renderSprint(D);renderUpDown(D);renderFav();renderHold();
-      const latestDate=(D[0]&&D[0].navDate)?D[0].navDate:'';
+      renderWatch(D);renderSprint(D);renderSecSprint(D);renderUpDown(D);renderFav();renderHold();
+      const latestDate=dayLabel();
       S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+(latestDate?'（净值日 '+latestDate+'）':'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
     }else{
       S('status').innerHTML='<span style="color:#ffb457">实时数据暂不可用，显示快照</span>';
@@ -1560,6 +1562,71 @@ function drawChartOn(cv,points){
   S('chartMeta').textContent=ohlc[0].d+' ~ '+ohlc[ohlc.length-1].d+' · 最新 '+last.toFixed(3)+' · 区间 '+(chg>=0?'+':'')+chg.toFixed(1)+'% · 最低'+min.toFixed(3)+' 最高'+max.toFixed(3);
 }
 
+/* ===== 板块冲刺榜：本周最可能涨10个点的板块 ===== */
+const SEC_ICON={'黄金':'🥇','科技':'💻','医疗':'⚕️','新能源':'⚡','消费':'🛍️','军工':'🎖️','金融':'🏦','周期':'⛏️','海外':'🌍'};
+function medOf(a){if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
+function calcSectorSprint(analyzed){
+  const num=v=>{const n=Number(v);return isFinite(n)?n:0};
+  const groups={};
+  (analyzed||[]).forEach(x=>{const k=x.sec||'综合';(groups[k]=groups[k]||[]).push(x)});
+  const out=[];
+  for(const [name,arr] of Object.entries(groups)){
+    if(name==='综合'||arr.length<3)continue;  // 没归到具体板块的不参与
+    const vols=arr.map(x=>num(x.vol)).filter(v=>v>0);
+    // 一周典型波动幅度：有波动数据用波动，没有就拿近5日涨跌估
+    const amp=vols.length>=arr.length/2?medOf(vols)*Math.sqrt(5):medOf(arr.map(x=>Math.abs(num(x.c5))));
+    const medC5=medOf(arr.map(x=>num(x.c5)));
+    const medChg=medOf(arr.map(x=>num(x.chg)));
+    const breadth=arr.filter(x=>num(x.chg)>0).length/arr.length;
+    const medRisk=medOf(arr.map(x=>x&&x.pb?num(x.pb.risk):0));
+    const E=Math.min(amp/8,1)*35;                        // 波动力
+    const P=Math.max(0,Math.min(1,(medC5+5)/10))*20;     // 近5日势头
+    const B=breadth*20;                                   // 齐涨
+    const R=(1-Math.min(Math.max(medRisk,0)/25,1))*25;    // 没涨太急
+    // 板块里最强的基金（排除单日跳变太大的、正在大回调的）
+    const ok=arr.filter(x=>Math.abs(num(x.chg))<10&&!(x.pb&&x.pb.level==='big'));
+    let leader=null,best=-1e9;
+    (ok.length?ok:arr).forEach(x=>{const v=num(x.c5)*2+num(x.prob)*0.4+(num(x.chg)>0?2:0);if(v>best){best=v;leader=x}});
+    out.push({name,n:arr.length,amp,medC5,medChg,breadth,medRisk,E,P,B,R,sc:Math.round((E+P+B+R)*10)/10,leader});
+  }
+  return out.sort((a,b)=>b.sc-a.sc);
+}
+// 一句大白话说明为什么是这个评价
+function secReason(s){
+  if(s.R<=6)return '涨太急了，容易先回调';
+  if(s.E<10&&s.P<10)return '波动小、势头弱，一周难涨10个点';
+  if(s.E<10)return '波动太小，一周难涨10个点';
+  if(s.P<8)return '最近在跌，势头弱';
+  if(s.B<12)return '板块里没几个在涨';
+  if(s.E>=20&&s.P>=15)return s.B>=15?'波动大、势头强、齐涨':'波动大、势头强';
+  if(s.E>=20&&s.P>=10)return '波动大，刚涨起来';
+  if(s.E>=20)return '波动大，势头一般';
+  if(s.P>=15)return '势头强，但波动一般';
+  return '中规中矩';
+}
+function renderSecSprint(analyzed){
+  const box=S('secSprintList');if(!box)return;
+  const list=calcSectorSprint(analyzed);
+  if(!list.length){box.innerHTML='<div class="load" style="color:#8892b8">板块数据还没准备好，点下方刷新一下</div>';return}
+  let h='';
+  list.forEach((s,i)=>{
+    const verdict=s.sc>=70?'机会大':s.sc>=60?'有机会':s.sc>=50?'机会一般':'机会小';
+    const cls=s.sc>=70?'tag-good':s.sc>=60?'tag-mid':'tag-wait';
+    const up=s.medC5>=0,dd=s.medChg>=0;
+    h+='<div class="outlook-item" style="animation-delay:'+(i*50)+'ms">'+
+      '<div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
+      '<div class="outlook-name">'+(SEC_ICON[s.name]||'📊')+' '+s.name+
+        '<div class="outlook-sub">'+s.n+'只 · 近5日<span style="color:'+(up?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medC5)+'</span> · '+dayLabel()+'<span style="color:'+(dd?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medChg)+'</span> · 一周波动约'+s.amp.toFixed(1)+'%</div>'+
+        '<div class="sec-why">'+secReason(s)+'</div>'+
+        (s.leader?'<div class="sec-leader" data-code="'+s.leader.code+'">👉 里面最强：'+(NICK[s.leader.code]||s.leader.full)+' · 近5日 '+pct(s.leader.c5)+'</div>':'')+
+      '</div>'+
+      '<div class="sec-right"><div class="outlook-tag '+cls+'">'+verdict+'</div><div class="plabel" style="margin-top:6px">冲刺分 '+Math.round(s.sc)+'</div>'+
+      '<div class="bar" style="width:76px;margin-left:auto"><i style="width:'+Math.min(100,s.sc)+'%"></i></div></div></div>';
+  });
+  box.innerHTML=h;
+  box.querySelectorAll('.sec-leader').forEach(el=>{el.onclick=()=>openDetail(el.dataset.code)});
+}
+
 function calcSectors(analyzed){
   if(!analyzed||!analyzed.length)return (SNAPSHOT.sectors||[]);
   const groups={};
@@ -1736,8 +1803,10 @@ function buyStatusTag(f){
 let NAV_DATE='';
 function dayLabel(){
   if(NAV_DATE)return NAV_DATE;
-  const f=(ALL_DATA&&ALL_DATA[0])||(SNAPSHOT&&SNAPSHOT.data&&SNAPSHOT.data[0]);
-  NAV_DATE=(f&&f.navDate)?f.navDate:'';
+  const arr=(ALL_DATA&&ALL_DATA.length)?ALL_DATA:((SNAPSHOT&&SNAPSHOT.data)||[]);
+  const cnt={};let best='',bn=0;
+  arr.forEach(x=>{const d=x&&x.navDate?String(x.navDate).slice(-5):'';if(!d)return;cnt[d]=(cnt[d]||0)+1;if(cnt[d]>bn){bn=cnt[d];best=d}});
+  NAV_DATE=best;
   return NAV_DATE||'最新';
 }
 
