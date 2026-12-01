@@ -86,7 +86,8 @@
     </div>
     <!-- Tab 导航 -->
     <div class="tabbar glass" id="tabbar">
-      <div class="tab active" data-tab="outlook">🔮 3月展望</div>
+      <div class="tab active" data-tab="advice">🧭 今日建议</div>
+      <div class="tab" data-tab="outlook">🔮 3月展望</div>
       <div class="tab" data-tab="buy">✅ 推荐</div>
       <div class="tab" data-tab="top">🏆 看涨</div>
       <div class="tab" data-tab="weeksprint">🔥 本周+10%</div>
@@ -100,7 +101,14 @@
       <div class="tab" data-tab="watch">👀 板块</div>
     </div>
 
-    <div class="tab-panel" id="panel-outlook">
+    <div class="tab-panel" id="panel-advice">
+      <div class="card glass">
+        <h2>🧭 目前的投资建议与方向</h2>
+        <div class="desc">下面每一条结论，都是用全部基金的最新净值，经过页面里的动量、齐涨、回调风险模型算出来的，每天打开或刷新都会重新算一遍，不是写死的。仅供参考，不构成投资建议。</div>
+        <div id="adviceBody"><div class="load"><div class="spin"></div>正在生成今日结论…</div></div>
+      </div>
+    </div>
+    <div class="tab-panel hidden" id="panel-outlook">
       <div class="card glass">
         <h2>🔮 未来三个月 · 板块展望</h2>
         <div class="desc">用所有基金近60天走势算出每个板块的中期势头，排前面的说明最近三个月越走越强，未来三个月大概率延续。</div>
