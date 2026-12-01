@@ -1639,12 +1639,14 @@ function renderAdvice(analyzed){
   }else if(temp<40){op='市场偏冷，手里有钱也别急着买，可以挑跌得多的板块慢慢低吸，一次买一点。'}
   else{op='先拿现金观望，等哪个板块走出明确方向再动手也不迟。'}
   const hold=avoid.length?('手里有 '+avoid.map(nm).join('、')+' 的，可以先卖一部分落袋，别想着卖在最高点。'):'手里拿着的可以继续拿，暂时不用动。';
-  const risk='今天有 '+bigCnt+' 只基金涨太急、下周可能回调，别追高；有 '+dipCnt+' 只跌得比较多，正在慢慢修复。';
+  const dd=dayLabel();
+  const risk='截至 '+dd+'，有 '+bigCnt+' 只基金涨太急、下周可能回调，别追高；有 '+dipCnt+' 只跌得比较多，正在慢慢修复。';
   const pos=temp>=70?(bigCnt>n*0.15?'轻仓玩，3 成以内：市场热但涨太急的太多，随时会歇。':'5 成左右：市场热，可以适当参与，但留足现金。'):temp>=55?'5 成左右：市场偏暖，看准了再买，不追高。':temp>=40?'5 成以内：方向不明，买多了不好掉头。':'可以分批慢慢加到 6 成，但别一次到位。';
   const now=new Date(),p=x=>(x<10?'0':'')+x;
-  const rows=[['🌡️','今天行情怎么样','<b style="color:'+tc+'">'+upCheng+' 成的基金在涨，市场'+tw+'（温度 '+temp+'°）</b>。整体下周看涨意愿 '+medProb+'%。'],
+  const rows=[['📅','这些建议基于哪天的数据',dd+' 收盘的数据（今天的净值晚上才公布，出来后刷新就自动更新成最新一天的）'],
+    ['🌡️',dd+' 行情怎么样','<b style="color:'+tc+'">'+dd+' 那天 '+upCheng+' 成的基金在涨，市场'+tw+'（温度 '+temp+'°）</b>。收盘后算的下周看涨意愿 '+medProb+'%。'],
     ['🧭','钱往哪流',dir],['💰','现在怎么操作',op],['🖐️','手里有基金的怎么办',hold],['⚠️','注意什么',risk],['📦','仓位建议',pos],
-    ['🕐','结论生成时间',dayLabel()+' 的数据 · '+p(now.getHours())+':'+p(now.getMinutes())+' 自动算出，刷新就重算']];
+    ['🕐','结论生成时间','基于 '+dd+' 收盘数据 · '+p(now.getHours())+':'+p(now.getMinutes())+' 自动算出 · 刷新就按最新净值重算']];
   box.innerHTML=rows.map(r=>'<div class="adv-row"><span class="adv-ico">'+r[0]+'</span><div class="adv-txt"><b>'+r[1]+'</b><div>'+r[2]+'</div></div></div>').join('');
 }
 /* 给每个板块底部盖数据日期戳 */
