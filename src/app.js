@@ -1225,7 +1225,7 @@ async function go(force){
     animNum(S('statFunds'),D.length);
     animNum(S('statUp'),D.filter(x=>x.prob>=60).length);
     animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
-    ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSecSprint(D,'week'); renderSecSprint(D,'next'); renderUpDown(D); renderFav(); renderHold();
+    ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSecSprint(D,'week'); renderSecSprint(D,'next'); renderAdvice(D); stampDates(); renderUpDown(D); renderFav(); renderHold();
     const emotion=calcMarketEmotion(D);renderEmotion(emotion);renderBacktestStats();
     if(snapStale){
       S('status').innerHTML='<span style="color:#ffb457">⚠ 快照日期 '+snapDate+' 已过期，正在强制拉取最新净值…</span>';
@@ -1246,7 +1246,7 @@ async function go(force){
         S('statFunds').textContent=D.length;
         S('statUp').textContent=D.filter(x=>x.prob>=60).length;
         S('statDown').textContent=D.filter(x=>x.pb.level==='big').length;
-        ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSecSprint(D,'week'); renderSecSprint(D,'next'); renderUpDown(D); renderFav(); renderHold();
+        ALL_DATA=D; renderOutlook(D); renderBuy(D); renderTop(D); renderPull(D); renderFix(D); renderWatch(D); renderSecSprint(D,'week'); renderSecSprint(D,'next'); renderAdvice(D); stampDates(); renderUpDown(D); renderFav(); renderHold();
     const emotion=calcMarketEmotion(D);renderEmotion(emotion);renderBacktestStats();
         S('status').textContent='✓ 今日缓存 · '+new Date(c.t).toLocaleString('zh-CN');
         return;
@@ -1292,7 +1292,7 @@ async function fetchLive(showStatus){
       animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
       ALL_DATA=D;
       renderOutlook(D);renderBuy(D);renderTop(D);renderPull(D);renderFix(D);
-      renderWatch(D);renderSecSprint(D,'week');renderSecSprint(D,'next');renderUpDown(D);renderFav();renderHold();
+      renderWatch(D);renderSecSprint(D,'week');renderSecSprint(D,'next');;renderAdvice(D);stampDates();renderUpDown(D);renderFav();renderHold();
       const latestDate=dayLabel();
       S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+(latestDate?'（净值日 '+latestDate+'）':'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
     }else{
@@ -1611,6 +1611,51 @@ function renderSecSprint(analyzed,mode){
   box.querySelectorAll('.sec-leader').forEach(el=>{el.onclick=()=>openDetail(el.dataset.code)});
 }
 
+/* ===== 今日投资建议与方向：全部由最新净值现算，每天自动更新 ===== */
+function renderAdvice(analyzed){
+  const box=S('adviceBody');if(!box)return;
+  if(!analyzed||!analyzed.length){box.innerHTML='<div class="load" style="color:#8892b8">数据还没准备好，点下方刷新一下</div>';return}
+  dayLabel();
+  const n=analyzed.length||1;
+  const upPct=Math.round(analyzed.filter(x=>x.chg>0).length/n*100);
+  const upCheng=(upPct/10).toFixed(1).replace(/\.0$/,'');
+  const medProb=Math.round(medOf(analyzed.map(x=>x.prob)));
+  const medC5=medOf(analyzed.map(x=>x.c5));
+  const bigCnt=analyzed.filter(x=>x.pb&&x.pb.level==='big').length;
+  const dipCnt=analyzed.filter(x=>x.c5<=-8).length;
+  const secs=calcSectorSprint(analyzed,'next');
+  const good=secs.filter(x=>x.bv==='值得买');
+  const avoid=secs.filter(x=>x.bv==='先别买');
+  const nm=x=>(SEC_ICON[x.name]||'📊')+x.name;
+  let temp=Math.round(50+(upPct-50)*0.5+Math.max(-12,Math.min(12,medC5*2)));
+  temp=Math.max(8,Math.min(92,temp));
+  const tw=temp>=70?'火热':temp>=55?'偏暖':temp>=40?'不温不火':'偏冷';
+  const tc=temp>=70?'#ff5e7e':temp>=55?'#ffb457':temp>=40?'#5b9dff':'#4dd4ac';
+  const dir=good.length?('钱正在往 '+good.slice(0,3).map(nm).join('、')+' 这些板块聚'+(avoid.length?'；'+avoid.map(nm).join('、')+' 涨得太急，先别追。':'。')):(avoid.length?('现在没有哪个板块适合追，'+avoid.map(nm).join('、')+' 涨太急要歇歇。'):'暂时没有哪个板块特别强，大家都在观望。');
+  let op;
+  if(good.length){
+    const L=good[0].leader;
+    op='想买就优先看【'+nm(good[0])+'】'+(L?('，里面最近最强的是「'+(NICK[L.code]||L.full)+'」'):'')+'；分两三次买，别一次全上。'+(good[1]?'其次可以看看【'+nm(good[1])+'】。':'');
+  }else if(temp<40){op='市场偏冷，手里有钱也别急着买，可以挑跌得多的板块慢慢低吸，一次买一点。'}
+  else{op='先拿现金观望，等哪个板块走出明确方向再动手也不迟。'}
+  const hold=avoid.length?('手里有 '+avoid.map(nm).join('、')+' 的，可以先卖一部分落袋，别想着卖在最高点。'):'手里拿着的可以继续拿，暂时不用动。';
+  const risk='今天有 '+bigCnt+' 只基金涨太急、下周可能回调，别追高；有 '+dipCnt+' 只跌得比较多，正在慢慢修复。';
+  const pos=temp>=70?(bigCnt>n*0.15?'轻仓玩，3 成以内：市场热但涨太急的太多，随时会歇。':'5 成左右：市场热，可以适当参与，但留足现金。'):temp>=55?'5 成左右：市场偏暖，看准了再买，不追高。':temp>=40?'5 成以内：方向不明，买多了不好掉头。':'可以分批慢慢加到 6 成，但别一次到位。';
+  const now=new Date(),p=x=>(x<10?'0':'')+x;
+  const rows=[['🌡️','今天行情怎么样','<b style="color:'+tc+'">'+upCheng+' 成的基金在涨，市场'+tw+'（温度 '+temp+'°）</b>。整体下周看涨意愿 '+medProb+'%。'],
+    ['🧭','钱往哪流',dir],['💰','现在怎么操作',op],['🖐️','手里有基金的怎么办',hold],['⚠️','注意什么',risk],['📦','仓位建议',pos],
+    ['🕐','结论生成时间',dayLabel()+' 的数据 · '+p(now.getHours())+':'+p(now.getMinutes())+' 自动算出，刷新就重算']];
+  box.innerHTML=rows.map(r=>'<div class="adv-row"><span class="adv-ico">'+r[0]+'</span><div class="adv-txt"><b>'+r[1]+'</b><div>'+r[2]+'</div></div></div>').join('');
+}
+/* 给每个板块底部盖数据日期戳 */
+function stampDates(){
+  const d=dayLabel();
+  document.querySelectorAll('.tab-panel .card').forEach(c=>{
+    let el=c.querySelector('.data-date');
+    if(!el){el=document.createElement('div');el.className='data-date';c.appendChild(el)}
+    el.innerHTML='📅 数据日期 <b>'+d+'</b> · 每次打开/刷新自动重算，不留旧数据';
+  });
+}
 function calcSectors(analyzed){
   if(!analyzed||!analyzed.length)return (SNAPSHOT.sectors||[]);
   const groups={};
