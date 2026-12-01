@@ -89,7 +89,8 @@
       <div class="tab active" data-tab="outlook">🔮 3月展望</div>
       <div class="tab" data-tab="buy">✅ 推荐</div>
       <div class="tab" data-tab="top">🏆 看涨</div>
-      <div class="tab" data-tab="sprint">🚀 +10%冲刺</div>
+      <div class="tab" data-tab="weeksprint">🔥 本周+10%</div>
+      <div class="tab" data-tab="sprint">🚀 下周+10%</div>
       <div class="tab" data-tab="up">📈 涨幅榜</div>
       <div class="tab" data-tab="down">📉 跌幅榜</div>
       <div class="tab" data-tab="pull">⚠️ 回调</div>
@@ -128,10 +129,17 @@
         <div id="downList"><div class="load"><div class="spin"></div>正在排名…</div></div>
       </div>
     </div>
-        <div class="tab-panel hidden" id="panel-sprint">
+        <div class="tab-panel hidden" id="panel-weeksprint">
+      <div class="card glass">
+        <h2>🔥 本周<span id="wkRange"></span>最可能涨10个点的板块</h2>
+        <div class="desc">看本周剩下几个交易日的爆发力：近5日势头权重更高，谁在加速谁排前面。每个板块都标了今天值不值得买，能买的排最前。想看下周的看右边「下周+10%」。</div>
+        <div id="sprintWList"><div class="load"><div class="spin"></div>正在算本周板块冲刺分…</div></div>
+      </div>
+    </div>
+    <div class="tab-panel hidden" id="panel-sprint">
       <div class="card glass">
         <h2>🚀 下周<span id="sprRange"></span>最可能涨10个点的板块</h2>
-        <div class="desc">把基金按板块分组，用最新净值算四项——一周波动够不够大、近5日涨势、多少基金在涨、有没有涨太急，合成冲刺分排名。每个板块都标了<b>今天值不值得买</b>：值得买 / 观望 / 先别买。想看具体基金就点板块里的「里面最强」。10个点是相对排名，不是保证。</div>
+        <div class="desc">看下周五个交易日的持续性：齐涨和回调风险权重更高，涨太急的会被扣分压到后面。排名按<b>今天能不能买</b>排——值得买的永远在最前，先别买的沉底。想看具体基金就点板块里的「里面最强」。10个点是相对排名，不是保证。</div>
         <div id="sprintList"><div class="load"><div class="spin"></div>正在算板块冲刺分…</div></div>
       </div>
     </div>
@@ -177,7 +185,7 @@
     <div class="tab-panel hidden" id="panel-watch">
       <div class="card glass watch-card">
         <h2>👀 盯板块 · 黄金/科技/医疗/新能源</h2>
-        <div class="desc">盯着黄金、科技、医疗、新能源四大板块，直接说能不能买。</div>
+        <div class="desc">盯着黄金、科技、医疗、新能源、消费、金融六大板块，用整个板块的数据说能不能买，和冲刺榜同一套标准。</div>
         <div id="watchList"><div class="load"><div class="spin"></div>正在监视…</div></div>
       </div>
     </div>
