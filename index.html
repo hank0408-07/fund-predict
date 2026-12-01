@@ -90,7 +90,6 @@
       <div class="tab" data-tab="buy">✅ 推荐</div>
       <div class="tab" data-tab="top">🏆 看涨</div>
       <div class="tab" data-tab="sprint">🚀 +10%冲刺</div>
-      <div class="tab" data-tab="secsprint">🔥 板块+10%</div>
       <div class="tab" data-tab="up">📈 涨幅榜</div>
       <div class="tab" data-tab="down">📉 跌幅榜</div>
       <div class="tab" data-tab="pull">⚠️ 回调</div>
@@ -131,21 +130,16 @@
     </div>
         <div class="tab-panel hidden" id="panel-sprint">
       <div class="card glass">
-        <h2>🚀 下周最可能涨10个点</h2>
-        <div class="desc">从中期没跌、短线有爆发力、下周看涨概率高的基金里，按「冲刺分」排名。冲刺分综合三个月势头、近5日爆发力和回调风险——分越高越有机会冲+10%。注意：一周涨10点是很猛的涨幅，这是相对排序，不是保证。</div>
-        <div id="sprintList"><div class="load"><div class="spin"></div>正在计算冲刺分…</div></div>
+        <h2>🚀 下周<span id="sprRange"></span>最可能涨10个点的板块</h2>
+        <div class="desc">把基金按板块分组，用最新净值算四项——一周波动够不够大、近5日涨势、多少基金在涨、有没有涨太急，合成冲刺分排名。每个板块都标了<b>今天值不值得买</b>：值得买 / 观望 / 先别买。想看具体基金就点板块里的「里面最强」。10个点是相对排名，不是保证。</div>
+        <div id="sprintList"><div class="load"><div class="spin"></div>正在算板块冲刺分…</div></div>
       </div>
     </div>
-    <div class="tab-panel hidden" id="panel-secsprint">
-      <div class="card glass">
-        <h2>🔥 本周最可能涨10个点的板块</h2>
-        <div class="desc">把基金按板块分组，用最新净值算四项：一周波动够不够大、近5日涨势、多少基金在涨、有没有涨太急，合成冲刺分排名，每次刷新都重算。点「里面最强」可以看那只基金的详情。10个点是相对排名，不是保证。</div>
-        <div id="secSprintList"><div class="load"><div class="spin"></div>正在算板块冲刺分…</div></div>
       </div>
     </div>
     <div class="tab-panel hidden" id="panel-top">
       <div class="card glass">
-        <h2>🏆 下周最可能涨 TOP10</h2>
+        <h2>🏆 下周<span id="topRange"></span>最可能涨 TOP10</h2>
         <div class="desc">按势头和连续性排序，动量越强下周延续上涨的概率越高。</div>
         <div id="list"><div class="load"><div class="spin"></div>正在分析…</div></div>
       </div>
@@ -239,7 +233,7 @@
     </div>
     <canvas id="dChart" width="640" height="220" class="chart-canvas"></canvas>
     <div class="detail-grid">
-      <div class="detail-cell"><div class="lab">下周看涨概率</div><div class="val" id="dProb">--</div></div>
+      <div class="detail-cell"><div class="lab" id="dProbLab">下周看涨概率</div><div class="val" id="dProb">--</div></div>
       <div class="detail-cell"><div class="lab">近5日涨跌</div><div class="val" id="dC5">--</div></div>
       <div class="detail-cell"><div class="lab">回调风险</div><div class="val" id="dPull">--</div></div>
       <div class="detail-cell"><div class="lab">所属板块</div><div class="val" id="dSec">--</div></div>
