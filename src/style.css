@@ -305,3 +305,4 @@ body.light .skeleton{background:linear-gradient(90deg,rgba(0,0,0,.04) 25%,rgba(0
 .sec-leader{font-size:11px;font-weight:600;color:#5b9dff;margin-top:3px;cursor:pointer;padding:2px 0}
 .sec-leader:active{opacity:.6}
 .sec-right{flex-shrink:0;text-align:right}
+.tag-buy{color:#fff;background:linear-gradient(90deg,#06d6a0,#4dd4ac);box-shadow:0 4px 14px rgba(6,214,160,.3)}
