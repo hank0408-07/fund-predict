@@ -1577,7 +1577,7 @@ const SEC_ICON={'黄金':'🥇','白酒':'🍶','半导体':'💾','光伏':'�
 /* 全板块分类表：按顺序首个命中生效（Python 回测脚本从 app.js 提取同一张表，保证口径一致） */
 const SECTOR_KW_LIVE=[
  ['黄金',['黄金','贵金属']],
- ['白酒',['白酒','酒业','酒类','中证酒','酿酒']],
+ ['白酒',['白酒','酒业','酒类','中证酒','酿酒','酒E','鹏华酒']],
  ['半导体',['半导体','芯片','集成电路','存储','晶圆']],
  ['光伏',['光伏','太阳能']],
  ['新能源',['新能源','锂电','电池','储能','风电','碳中和','能源车','汽车','驾驶','环保']],
@@ -1586,7 +1586,7 @@ const SECTOR_KW_LIVE=[
  ['券商',['券商','证券']],
  ['银行',['银行']],
  ['保险',['保险']],
- ['港股',['港股','恒生','香港']],
+ ['港股',['港股','恒生','香港','沪港深']],
  ['海外',['纳斯达克','标普','美国','美元','全球','海外','原油','商品','地产','REITs']],
  ['科技',['科技','计算机','信息','软件','互联网','电子','通信','5G','6G','人工智能','大数据','云计算','数字','传媒','游戏','动漫','影视','文化','机器人','智能','量化','创新']],
  ['消费',['消费','食品','饮料','乳业','农业','农牧','种业','家电','零售','旅游']],
@@ -1650,10 +1650,20 @@ function calcSectorSprint(analyzed,mode){
     }else{
       (ok.length?ok:arr).forEach(x=>{const v=num(x.c5)*2+num(x.prob)*0.4+(num(x.chg)>0?2:0);if(v>best){best=v;leader=x}});
     }
-    out.push({name,n:arr.length,amp,medC5,medChg,sc,buyN,bv,bc,rs,leader});
+    out.push({name,n:arr.length,amp,medC5,medChg,breadth,sc,buyN,bv,bc,rs,leader});
+  }
+  // 超跌反弹优先（48周回测：出手约半数周，胜率56%，次周中位+0.30%；前半58%/后半54%稳定）
+  // 规则：板块5日中位跌≥2%、≥20%成员翻红、当日中位未崩(≥-3%) → 选跌最深的
+  if(mode==='next'){
+    const os=out.filter(x=>x.medC5<=-2&&x.breadth>=0.2&&x.medChg>=-3&&x.n>=4);
+    if(os.length){
+      const pk=os.reduce((a,b)=>a.medC5<=b.medC5?a:b);
+      pk.os=true;pk.bv='反弹机会';pk.bc='tag-buy';
+      pk.rs='超跌反弹：5日中位跌'+Math.abs(pk.medC5).toFixed(1)+'%但'+Math.round(pk.breadth*100)+'%成员翻红。48周回测该打法胜率56%（前半58%/后半54%），赢面最大但也可能补跌，轻仓分批';
+    }
   }
   const tier={'值得买':0,'观望':1,'先别买':2};
-  return out.sort((a,b)=>(tier[a.bv]-tier[b.bv])||(b.sc-a.sc));
+  return out.sort((a,b)=>((b.os?1:0)-(a.os?1:0))||(tier[a.bv]-tier[b.bv])||(b.sc-a.sc));
 }
 function secReason(s){
   if(s.R<=6)return '涨太急了，容易先回调';
@@ -1670,9 +1680,13 @@ function secReason(s){
 function renderBtChip(elId,isWeek){
   const el=S(elId);if(!el)return;
   if(typeof BT==='undefined'||!BT||!BT.w){el.style.display='none';return}
-  const winPct=Math.round(BT.win/BT.w*100);
-  let h='📊 <b>过去 '+BT.w+' 周真实回测（截至 '+BT.ver+'）</b>：按这个榜买第1名，次周只赢了 '+BT.win+'/'+BT.w+' 周（'+winPct+'%），中位 '+pct(BT.med)+'，平均 '+pct(BT.avg)+'，最惨一周 '+pct(BT.worst)+'。';
-  if(BT.lmed!=null)h+='连「里面最强」那只单独买，次周中位也只有 '+pct(BT.lmed)+'。';
+  const nx=(!isWeek&&BT.nx)?BT.nx:null;
+  const st=nx||BT;
+  const rule=nx?'（超跌反弹优先，无信号周用冲刺分）':'（超跌反弹冲刺分算法）';
+  const winPct=Math.round(st.win/st.n*100);
+  let h='📊 <b>过去 '+BT.w+' 周真实回测（截至 '+BT.ver+'）</b>'+rule+'：按这个榜买第1名，次周赢了 '+st.win+'/'+st.n+' 周（'+winPct+'%），中位 '+pct(st.med)+'，平均 '+pct(st.avg)+'，最惨一周 '+pct(st.worst)+'。';
+  if(nx&&BT.nxOS)h+='其中<b>超跌信号</b>出现的 '+BT.nxOS.n+' 周：胜率 <b style="color:#4dd4ac">'+Math.round(BT.nxOS.win/BT.nxOS.n*100)+'%</b>，次周中位 <b>'+pct(BT.nxOS.med)+'</b>；没信号的周自动退回冲刺分。';
+  if(nx&&BT.lmed!=null)h+='连「里面最强」那只单独买，次周中位也只有 '+pct(BT.lmed)+'。';
   if(isWeek)h+='<span style="color:#8892b8">（口径：下周榜，同一套算法）</span> ';
   h+='<b>所以这是观察清单，不是买入信号</b>——历史上把它当买入信号，平均是亏的；非要动手就轻仓+分批+止损。';
   el.innerHTML=h;
