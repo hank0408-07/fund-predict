@@ -127,6 +127,8 @@ body::before{
 .card{padding:18px;margin-bottom:16px;box-shadow:0 10px 30px rgba(0,0,0,.25)}
 .card h2{font-size:16px;margin-bottom:4px;display:flex;align-items:center;gap:6px}
 .card .desc{font-size:11px;color:var(--mut);margin-bottom:12px;line-height:1.6}
+.bt-chip{font-size:11px;line-height:1.7;color:#e8ecf5;background:rgba(255,180,87,.08);border:1px solid rgba(255,180,87,.35);border-radius:10px;padding:9px 12px;margin-bottom:12px}
+.bt-chip b{color:#ffb457}
 .item{display:flex;align-items:center;gap:12px;padding:11px 4px;border-top:1px solid rgba(255,255,255,.07);animation:fade .4s ease both}
 .item:first-of-type{border-top:none}
 .rank{font-size:20px;font-weight:800;width:30px;text-align:center;flex-shrink:0}
