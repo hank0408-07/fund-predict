@@ -1213,6 +1213,46 @@ function markPullback(arr){
 }
 
 /* ===== 主分析 ===== */
+/* ===== 盘中实时估值（天天基金批量接口，CORS全开，50只/次，养基宝同款数据源） ===== */
+const EST_API='https://fundcomapi.tiantianfunds.com/mm/newCore/FundValuationLast?FIELDS=FCODE,GSZZL,GZTIME,GSZ,NAV,PDATE&FCODES=';
+function todayStr2(){const d=new Date(),p=x=>(x<10?'0':'')+x;return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())}
+function isTradingDay(){const w=new Date().getDay();return w>=1&&w<=5}
+function estFresh(gzt){if(!gzt)return false;const today=todayStr2();return gzt.slice(0,10)===today}
+async function batchEstimates(codes,onProg){
+  const map={},B=50;
+  for(let i=0;i<codes.length;i+=B){
+    const b=codes.slice(i,i+B);
+    try{
+      const r=await fetch(EST_API+b.join(','));
+      if(r.ok){const j=await r.json();(j&&j.data||[]).forEach(x=>{if(x&&x.FCODE)map[x.FCODE]=x})}
+    }catch(e){}
+    if(onProg)onProg(Math.min(i+B,codes.length),codes.length);
+  }
+  return map;
+}
+function mergeEstimates(arr,est){
+  let n=0;
+  (arr||[]).forEach(x=>{
+    const e=est[x.code];
+    if(e&&e.GSZZL!=null&&estFresh(e.GZTIME)){
+      if(x.chgNav===undefined)x.chgNav=x.chg;
+      x.chg=Math.round(e.GSZZL*100)/100;      // 盘中：涨跌幅用实时估值覆盖（收盘后估值≈当日净值）
+      x.gz=e.GSZZL;x.gzt=e.GZTIME;x.gsz=e.GSZ;n++;
+    }
+  });
+  return n;
+}
+function tradingNow(){if(!isTradingDay())return false;const d=new Date(),m=d.getHours()*60+d.getMinutes();return m>=9*60+25&&m<=15*60+5}
+async function refreshEstimatesOnly(silent){
+  if(!ALL_DATA||!ALL_DATA.length)return;
+  if(!tradingNow()&&!silent)return;
+  const est=await batchEstimates(ALL_DATA.map(x=>x.code));
+  const n=mergeEstimates(ALL_DATA,est);
+  const D=markPullback(ALL_DATA);
+  renderOutlook(D);renderBuy(D);renderTop(D);renderPull(D);renderFix(D);renderWatch(D);renderSecSprint(D,'week');renderSecSprint(D,'next');renderAdvice(D);renderUpDown(D);renderFav();renderHold();
+  const latest=ALL_DATA.map(x=>x.gzt).filter(Boolean).sort().pop();
+  if(n)S('status').innerHTML='<span style="color:#4dd4ac">⚡ 盘中实时估值 '+((latest||'').slice(11,16)||'')+' · '+n+' 只 · 每60秒自动刷新</span>';
+}
 async function go(force){
   // 判断快照是否过期（不是今天就需要强制刷新）
   const todayStr=new Date().toISOString().slice(0,10);
@@ -1221,7 +1261,7 @@ async function go(force){
 
   // 内置快照：先秒显（不管新旧都先显示，避免白屏）
   if(!force && SNAPSHOT && SNAPSHOT.data && SNAPSHOT.data.length){
-    const D=markPullback(SNAPSHOT.data);
+    applySec(SNAPSHOT.data);const D=markPullback(SNAPSHOT.data);
     animNum(S('statFunds'),D.length);
     animNum(S('statUp'),D.filter(x=>x.prob>=60).length);
     animNum(S('statDown'),D.filter(x=>x.pb.level==='big').length);
@@ -1242,7 +1282,7 @@ async function go(force){
       const c=JSON.parse(localStorage.getItem(CACHE_KEY)||'null');
       const cDate=c&&c.t?new Date(c.t).toISOString().slice(0,10):'';
       if(c && c.data && c.data.length && cDate===todayStr){
-        const D=markPullback(c.data);
+        applySec(c.data);const D=markPullback(c.data);
         S('statFunds').textContent=D.length;
         S('statUp').textContent=D.filter(x=>x.prob>=60).length;
         S('statDown').textContent=D.filter(x=>x.pb.level==='big').length;
@@ -1261,8 +1301,9 @@ async function fetchLive(showStatus){
     if(showStatus)S('status').textContent='拉取最新净值…';
     const funds=SNAPSHOT.data||[];
     if(showStatus)S('status').textContent='共 '+funds.length+' 只，实时拉取中…';
-    // 全部走实时JSONP接口，一次拿到最新净值+涨跌幅+21日历史
+    // 全部走实时JSONP接口，一次拿到最新净值+涨跌幅+21日历史；盘中估值批量并行拉
     const analyzed=[];
+    const estP=batchEstimates((SNAPSHOT.data||[]).map(x=>x.code));
     const BATCH=14;
     for(let i=0;i<funds.length;i+=BATCH){
       const slice=funds.slice(i,i+BATCH);
@@ -1285,6 +1326,9 @@ async function fetchLive(showStatus){
       S('status').textContent='实时刷新中 '+Math.min(i+BATCH,funds.length)+'/'+funds.length+'…';
     }
     if(analyzed.length){
+      const est=await estP;
+      const liveN=mergeEstimates(analyzed,est);
+      applySec(analyzed);
       try{localStorage.setItem(CACHE_KEY,JSON.stringify({t:Date.now(),data:analyzed}))}catch(e){}
       const D=markPullback(analyzed);
       animNum(S('statFunds'),D.length);
@@ -1294,7 +1338,8 @@ async function fetchLive(showStatus){
       renderOutlook(D);renderBuy(D);renderTop(D);renderPull(D);renderFix(D);
       renderWatch(D);renderSecSprint(D,'week');renderSecSprint(D,'next');;renderAdvice(D);stampDates();renderUpDown(D);renderFav();renderHold();
       const latestDate=dayLabel();
-      S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+(latestDate?'（净值日 '+latestDate+'）':'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
+      const latestGzt=analyzed.map(x=>x.gzt).filter(Boolean).sort().pop();
+      S('status').innerHTML='<span style="color:#4dd4ac">✓ 已更新'+(latestDate?'（净值日 '+latestDate+'）':'')+(liveN?(' · ⚡ 盘中估值 '+((latestGzt||'').slice(11,16))+' · '+liveN+' 只'):'')+' · '+new Date().toLocaleTimeString('zh-CN')+'</span>';
     }else{
       S('status').innerHTML='<span style="color:#ffb457">实时数据暂不可用，显示快照</span>';
     }
@@ -1304,6 +1349,8 @@ async function fetchLive(showStatus){
 }
 // 每5分钟后台静默刷新一次实时数据
 setInterval(()=>{if(!S('mainView').classList.contains('hidden'))fetchLive(false)},5*60*1000);
+// 盘中每60秒只刷估值（21个批量请求，很轻），收盘时段自动停
+setInterval(()=>{if(!S('mainView').classList.contains('hidden'))refreshEstimatesOnly(false)},60*1000);
 // 切回页面时刷新（手机锁屏/切App回来立即更新）
 document.addEventListener('visibilitychange',()=>{
   if(!document.hidden && !S('mainView').classList.contains('hidden'))fetchLive(false);
@@ -1366,17 +1413,18 @@ function renderBuy(analyzed){
   S('buyList').innerHTML=h||'<div class="load" style="color:#8892b8">今天没有特别合适的，建议观望</div>';bindItemEvents('buyList');
 }
 function renderWatch(analyzed){
-  const map={};calcSectorSprint(analyzed,'next').forEach(x=>map[x.name]=x);
+  // 全板块动态盯盘：用冲刺榜同款评分，所有板块（含白酒/半导体/光伏/券商等）都进来，按能买>分高排
+  const list=calcSectorSprint(analyzed,'next');
+  const liveOn=(ALL_DATA||[]).some(x=>x.gzt&&estFresh(x.gzt));
+  const chgLab=liveOn?'今日估算':'当日';
   let h='';
-  for(const [name,codes] of Object.entries(WATCH)){
-    const code=codes[0],f=analyzed.find(x=>x.code===code),sm=map[name];
-    let bv='--',bc='tag-wait',sub='';
-    if(sm){bv=sm.bv;bc=sm.bc;sub='近5日<span style="color:'+(sm.medC5>=0?'#ff5e7e':'#4dd4ac')+'">'+pct(sm.medC5)+'</span> · 当日'+pct(sm.medChg)+' · 能买'+sm.buyN+'只'}
-    else if(f){const ok=f.prob>=55&&f.chg<4&&!(f.pb&&f.pb.level==='big');bv=ok?'值得买':'观望';bc=ok?'tag-buy':'tag-wait';sub='代表基金 '+pct(f.chg)}
-    h+='<div class="watch-row"'+(f?' data-code="'+code+'"':'')+'>'+
-      '<span class="watch-nick">'+(SEC_ICON[name]||'📌')+' '+name+'板块<div class="outlook-sub">'+sub+'</div></span>'+
-      '<span class="watch-prob '+bc+'">'+bv+'</span></div>';
-  }
+  list.forEach((sm,i)=>{
+    const rep=sm.leader||(analyzed.find(x=>x.sec===sm.name)||{});
+    h+='<div class="watch-row"'+(rep.code?' data-code="'+rep.code+'"':'')+'>'+
+      '<span class="watch-nick">'+(SEC_ICON[sm.name]||'📌')+' '+sm.name+'板块<div class="outlook-sub">'+sm.n+'只 · '+chgLab+'<span style="color:'+(sm.medChg>=0?'#ff5e7e':'#4dd4ac')+'">'+pct(sm.medChg)+'</span> · 冲刺分'+sm.sc+' · 能买'+sm.buyN+'只</div></span>'+
+      '<span class="watch-prob '+sm.bc+'">'+sm.bv+'</span></div>';
+  });
+  if(!h)h='<div class="load" style="color:#8892b8">板块数据还没准备好，点下方刷新一下</div>';
   S('watchList').innerHTML=h;bindItemEvents('watchList');
 }
 function renderPull(analyzed){
@@ -1524,8 +1572,28 @@ function drawChartOn(cv,points){
   S('chartMeta').textContent=ohlc[0].d+' ~ '+ohlc[ohlc.length-1].d+' · 最新 '+last.toFixed(3)+' · 区间 '+(chg>=0?'+':'')+chg.toFixed(1)+'% · 最低'+min.toFixed(3)+' 最高'+max.toFixed(3);
 }
 
-/* ===== 板块冲刺榜：下周最可能涨10个点的板块 + 今天值不值得买 ===== */
-const SEC_ICON={'黄金':'🥇','科技':'💻','医疗':'⚕️','新能源':'⚡','消费':'🛍️','军工':'🎖️','金融':'🏦','周期':'⛏️','海外':'🌍'};
+/* ===== 板块冲刺榜：下周最可能冲高的板块 + 今天值不值得买 ===== */
+const SEC_ICON={'黄金':'🥇','白酒':'🍶','半导体':'💾','光伏':'🔆','新能源':'⚡','军工':'🎖️','医疗':'⚕️','券商':'📈','银行':'🏦','保险':'🛡️','科技':'💻','消费':'🛍️','周期':'⛏️','港股':'🇭🇰','海外':'🌍','金融':'🏛️','综合':'📊'};
+/* 全板块分类表：按顺序首个命中生效（Python 回测脚本从 app.js 提取同一张表，保证口径一致） */
+const SECTOR_KW_LIVE=[
+ ['黄金',['黄金','贵金属']],
+ ['白酒',['白酒','酒业','酒类','中证酒','酿酒']],
+ ['半导体',['半导体','芯片','集成电路','存储','晶圆']],
+ ['光伏',['光伏','太阳能']],
+ ['新能源',['新能源','锂电','电池','储能','风电','碳中和','能源车','汽车','驾驶','环保']],
+ ['军工',['军工','国防','航空','航天','兵器','船舶','卫星']],
+ ['医疗',['医疗','医药','健康','生物','创新药','中药','疫苗']],
+ ['券商',['券商','证券']],
+ ['银行',['银行']],
+ ['保险',['保险']],
+ ['港股',['港股','恒生','香港']],
+ ['海外',['纳斯达克','标普','美国','美元','全球','海外','原油','商品','地产','REITs']],
+ ['科技',['科技','计算机','信息','软件','互联网','电子','通信','5G','6G','人工智能','大数据','云计算','数字','传媒','游戏','动漫','影视','文化','机器人','智能','量化','创新']],
+ ['消费',['消费','食品','饮料','乳业','农业','农牧','种业','家电','零售','旅游']],
+ ['周期',['煤炭','有色','钢铁','化工','材料','稀土','石油','石化','能源','资源','采掘','金属','周期','基础设施']]
+];
+function classifySec(full){const s=full||'';for(let i=0;i<SECTOR_KW_LIVE.length;i++){const g=SECTOR_KW_LIVE[i],kws=g[1];for(let j=0;j<kws.length;j++)if(s.indexOf(kws[j])>=0)return g[0]}return '综合'}
+function applySec(arr){(arr||[]).forEach(x=>{const c=classifySec(x.full);if(c!=='综合')x.sec=c})}
 function medOf(a){if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y),m=s.length>>1;return s.length%2?s[m]:(s[m-1]+s[m])/2}
 function weekRange(off){
   const d=new Date(),pad=n=>(n<10?'0':'')+n,f=x=>(x.getMonth()+1)+'-'+pad(x.getDate());
@@ -1613,6 +1681,8 @@ function renderSecSprint(analyzed,mode){
   const box=S(mode==='week'?'sprintWList':'sprintList');if(!box)return;
   const list=calcSectorSprint(analyzed,mode);
   if(!list.length){box.innerHTML='<div class="load" style="color:#8892b8">板块数据还没准备好，点下方刷新一下</div>';return}
+  const liveOn=(ALL_DATA||[]).some(x=>x.gzt&&estFresh(x.gzt));
+  const chgLab=liveOn?'今日盘中估算':'净值日';
   let h='';
   list.forEach((s,i)=>{
     const chance=s.sc>=70?'波动强':s.sc>=60?'偏强':s.sc>=50?'一般':'偏弱';
@@ -1620,7 +1690,7 @@ function renderSecSprint(analyzed,mode){
     h+='<div class="outlook-item" style="animation-delay:'+(i*50)+'ms">'+
       '<div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
       '<div class="outlook-name">'+(SEC_ICON[s.name]||'📊')+' '+s.name+
-        '<div class="outlook-sub">'+s.n+'只 · 近5日<span style="color:'+(up?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medC5)+'</span> · '+dayLabel()+'<span style="color:'+(dd?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medChg)+'</span> · 一周波动约'+s.amp.toFixed(1)+'% · 今天能买'+s.buyN+'只</div>'+
+        '<div class="outlook-sub">'+s.n+'只 · 近5日<span style="color:'+(up?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medC5)+'</span> · '+chgLab+'<span style="color:'+(dd?'#ff5e7e':'#4dd4ac')+'">'+pct(s.medChg)+'</span> · 一周波动约'+s.amp.toFixed(1)+'% · 今天能买'+s.buyN+'只</div>'+
         '<div class="sec-why">'+s.rs+'</div>'+
         (s.leader?'<div class="sec-leader" data-code="'+s.leader.code+'">👉 里面最强：'+(NICK[s.leader.code]||s.leader.full)+' · 近5日 '+pct(s.leader.c5)+'</div>':'')+
       '</div>'+
@@ -1641,6 +1711,10 @@ function renderAdvice(analyzed){
   const upPct=Math.round(analyzed.filter(x=>x.chg>0).length/n*100);
   const upCheng=(upPct/10).toFixed(1).replace(/\.0$/,'');
   const medProb=Math.round(medOf(analyzed.map(x=>x.prob)));
+  const liveOn=analyzed.some(x=>x.gzt&&estFresh(x.gzt));
+  const medLive=medOf(analyzed.map(x=>x.chg));
+  const upN=analyzed.filter(x=>x.chg>0).length;
+  const latestGztS=(analyzed.map(x=>x.gzt).filter(Boolean).sort().pop()||'').slice(11,16);
   const medC5=medOf(analyzed.map(x=>x.c5));
   const bigCnt=analyzed.filter(x=>x.pb&&x.pb.level==='big').length;
   const dipCnt=analyzed.filter(x=>x.c5<=-8).length;
@@ -1668,6 +1742,7 @@ function renderAdvice(analyzed){
   const now=new Date(),p=x=>(x<10?'0':'')+x;
   const rows=[['📅','这些建议基于哪天的数据',dd+' 收盘的数据（今天的净值晚上才公布，出来后刷新就自动更新成最新一天的）'],
     ['🌡️',dd+' 行情怎么样','<b style="color:'+tc+'">'+dd+' 那天 '+upCheng+' 成的基金在涨，市场'+tw+'（温度 '+temp+'°）</b>。收盘后算的下周看涨意愿 '+medProb+'%。'],
+    ['⚡','盘中实时估算',liveOn?('已按 <b>'+latestGztS+'</b> 的盘中估值刷新全站涨跌幅（全市场估算中位 <b style="color:'+(medLive>=0?'#ff5e7e':'#4dd4ac')+'">'+pct(medLive)+'</b>，'+upN+' 只在涨）。收盘后自动切回净值口径。'):'现在是收盘时段，页面显示最新净值；下个交易日开盘后自动切盘中实时估值。'],
     ['🧭','钱往哪流',dir],['💰','现在怎么操作',op],
     ['📊','冲分榜的真实战绩',btOk?('过去 '+BT.w+' 周按榜买第1名：赢 '+BT.win+'/'+BT.w+' 周，次周中位 '+pct(BT.med)+'，平均 '+pct(BT.avg)+'，最惨 '+pct(BT.worst)+'。'+(BT.lmed!=null?'单独买榜内「最强」基金，次周中位 '+pct(BT.lmed)+'。':'')+'<b>当买入信号历史平均是亏的，当观察清单才有用。</b>'):'回测数据生成中，明天刷新就有'],
     ['🛑','买错了怎么办','跌 4% 无条件撤，不补仓、不摊平；冲分榜历史最惨一周 '+pct(BT?BT.worst:-8.69)+'，所以一个板块最多投 2 成仓，别满仓赌一个方向。'],
@@ -1708,11 +1783,11 @@ function renderOutlook(analyzed){
   // 用传入的实时数据按板块重算动量排名（不再是写死的快照）
   const secs=calcSectors(analyzed);
   if(!secs.length){S('outlookList').innerHTML='<div class="fav-empty">板块数据还没准备好</div>';return}
-  try{drawRadar(secs)}catch(e){}
+  try{drawRadar(secs.slice(0,9))}catch(e){}
   const rankCls=r=>r==='看好'?'tag-good':r==='一般'?'tag-mid':'tag-wait';
   let h='';
   secs.forEach((x,i)=>{
-    const icon={'黄金':'🥇','科技':'💻','医疗':'⚕️','新能源':'⚡','消费':'🛍️','军工':'🎖️','金融':'🏦','周期':'⛏️','海外':'🌍','综合':'📊'}[x.name]||'📊';
+    const icon=SEC_ICON[x.name]||'📊';
     const mom=x.avg>=0?'近3个月 +'+x.avg+'%':'近3个月 '+x.avg+'%';
     const momCls=x.avg>=0?'color:#ff5e7e':'color:#4dd4ac';
     h+='<div class="outlook-item" style="animation-delay:'+(i*50)+'ms"><div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
@@ -1748,7 +1823,7 @@ function drawRadar(secs){
     ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx+r*Math.cos(a),cy+r*Math.sin(a));
     ctx.strokeStyle=light?'rgba(0,0,0,.07)':'rgba(255,255,255,.07)';ctx.stroke();
     const lx=cx+(r+28)*Math.cos(a),ly=cy+(r+28)*Math.sin(a);
-    const icon={'黄金':'🥇','科技':'💻','医疗':'⚕️','新能源':'⚡','消费':'🛍️','军工':'🎖️','金融':'🏦','周期':'⛏️','海外':'🌍','综合':'📊'}[secs[i].name]||'';
+    const icon=SEC_ICON[secs[i].name]||'';
     ctx.fillStyle=light?'#1a1f36':'#e8ecff';
     ctx.fillText(icon+secs[i].name,lx,ly);
     ctx.fillStyle=secs[i].avg>=0?'#ff5e7e':'#4dd4ac';ctx.font='10px sans-serif';
