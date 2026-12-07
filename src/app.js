@@ -1542,7 +1542,8 @@ function setWeekLabels(){
 }
 function calcSectorSprint(analyzed,mode){
   mode=mode||'next';
-  const W={'week':{E:30,P:35,B:15,R:20},'next':{E:30,P:15,B:25,R:30}}[mode];
+  // 16周真实回测(2026-12-07): 旧权重胜率27%/次周中位-1.69%；新权重(回调风险优先)+涨太急禁买 胜率36%/中位-0.63%
+  const W={'week':{E:30,P:35,B:15,R:20},'next':{E:25,P:8,B:25,R:42}}[mode];
   const num=v=>{const n=Number(v);return isFinite(n)?n:0};
   const groups={};
   (analyzed||[]).forEach(x=>{const k=x.sec||'综合';(groups[k]=groups[k]||[]).push(x)});
@@ -1565,13 +1566,22 @@ function calcSectorSprint(analyzed,mode){
     let bv,bc;
     if(medChg>=7||medRisk>=21){bv='先别买';bc='tag-big'}
     else if(medC5<-5){bv='先别买';bc='tag-big'}
+    else if(mode==='next'&&medC5>=8){bv='先别买';bc='tag-big'}
     else if(sc>=60&&buyN>=3){bv='值得买';bc='tag-buy'}
     else{bv='观望';bc='tag-wait'}
     const rs0=secReason({E:cE,P:cP,B:cB,R:cR});
     const rs=(bv==='观望'&&sc>=55&&buyN<3)?'板块强，但今天适合买的基金少':rs0;
     const ok=arr.filter(x=>Math.abs(num(x.chg))<10&&!(x.pb&&x.pb.level==='big'));
     let leader=null,best=-1e9;
-    (ok.length?ok:arr).forEach(x=>{const v=num(x.c5)*2+num(x.prob)*0.4+(num(x.chg)>0?2:0);if(v>best){best=v;leader=x}});
+    if(mode==='next'){
+      // 回测选定：不追当天冲高的（chg<6），优先温和上行带 c5∈[-1,8]，按 prob+0.5*c5 选
+      let pool=(ok.length?ok:arr).filter(x=>num(x.chg)<6);
+      const band=pool.filter(x=>num(x.c5)>=-1&&num(x.c5)<=8);
+      if(band.length)pool=band;
+      pool.forEach(x=>{const v=num(x.prob)+num(x.c5)*0.5;if(v>best){best=v;leader=x}});
+    }else{
+      (ok.length?ok:arr).forEach(x=>{const v=num(x.c5)*2+num(x.prob)*0.4+(num(x.chg)>0?2:0);if(v>best){best=v;leader=x}});
+    }
     out.push({name,n:arr.length,amp,medC5,medChg,sc,buyN,bv,bc,rs,leader});
   }
   const tier={'值得买':0,'观望':1,'先别买':2};
@@ -1589,13 +1599,23 @@ function secReason(s){
   if(s.P>=15)return '势头强，但波动一般';
   return '中规中矩';
 }
+function renderBtChip(elId,isWeek){
+  const el=S(elId);if(!el)return;
+  if(typeof BT==='undefined'||!BT||!BT.w){el.style.display='none';return}
+  const winPct=Math.round(BT.win/BT.w*100);
+  let h='📊 <b>过去 '+BT.w+' 周真实回测（截至 '+BT.ver+'）</b>：按这个榜买第1名，次周只赢了 '+BT.win+'/'+BT.w+' 周（'+winPct+'%），中位 '+pct(BT.med)+'，平均 '+pct(BT.avg)+'，最惨一周 '+pct(BT.worst)+'。';
+  if(BT.lmed!=null)h+='连「里面最强」那只单独买，次周中位也只有 '+pct(BT.lmed)+'。';
+  if(isWeek)h+='<span style="color:#8892b8">（口径：下周榜，同一套算法）</span> ';
+  h+='<b>所以这是观察清单，不是买入信号</b>——历史上把它当买入信号，平均是亏的；非要动手就轻仓+分批+止损。';
+  el.innerHTML=h;
+}
 function renderSecSprint(analyzed,mode){
   const box=S(mode==='week'?'sprintWList':'sprintList');if(!box)return;
   const list=calcSectorSprint(analyzed,mode);
   if(!list.length){box.innerHTML='<div class="load" style="color:#8892b8">板块数据还没准备好，点下方刷新一下</div>';return}
   let h='';
   list.forEach((s,i)=>{
-    const chance=s.sc>=70?'机会大':s.sc>=60?'有机会':s.sc>=50?'机会一般':'机会小';
+    const chance=s.sc>=70?'波动强':s.sc>=60?'偏强':s.sc>=50?'一般':'偏弱';
     const up=s.medC5>=0,dd=s.medChg>=0;
     h+='<div class="outlook-item" style="animation-delay:'+(i*50)+'ms">'+
       '<div class="rank '+(i===0?'r1':i===1?'r2':i===2?'r3':'')+'">'+(i+1)+'</div>'+
@@ -1609,6 +1629,7 @@ function renderSecSprint(analyzed,mode){
   });
   box.innerHTML=h;
   box.querySelectorAll('.sec-leader').forEach(el=>{el.onclick=()=>openDetail(el.dataset.code)});
+  renderBtChip(mode==='week'?'btChipW':'btChip',mode==='week');
 }
 
 /* ===== 今日投资建议与方向：全部由最新净值现算，每天自动更新 ===== */
@@ -1633,11 +1654,13 @@ function renderAdvice(analyzed){
   const tc=temp>=70?'#ff5e7e':temp>=55?'#ffb457':temp>=40?'#5b9dff':'#4dd4ac';
   const dir=good.length?('钱正在往 '+good.slice(0,3).map(nm).join('、')+' 这些板块聚'+(avoid.length?'；'+avoid.map(nm).join('、')+' 涨得太急，先别追。':'。')):(avoid.length?('现在没有哪个板块适合追，'+avoid.map(nm).join('、')+' 涨太急要歇歇。'):'暂时没有哪个板块特别强，大家都在观望。');
   let op;
+  const btOk=typeof BT!=='undefined'&&BT&&BT.w;
+  const btLine=btOk?('（真实回测：过去 '+BT.w+' 周胜率 '+Math.round(BT.win/BT.w*100)+'%、次周中位 '+pct(BT.med)+'、最惨 '+pct(BT.worst)+'——冲分榜只能当观察清单，不是稳赚信号）'):'';
   if(good.length){
     const L=good[0].leader;
-    op='想买就优先看【'+nm(good[0])+'】'+(L?('，里面最近最强的是「'+(NICK[L.code]||L.full)+'」'):'')+'；分两三次买，别一次全上。'+(good[1]?'其次可以看看【'+nm(good[1])+'】。':'');
+    op='想试就优先看【'+nm(good[0])+'】'+(L?('，里面挑最近温和走强的「'+(NICK[L.code]||L.full)+'」，别追当天冲最高的'):'')+'；'+btLine+'所以只拿小仓位（不超 2 成）分两三次进，别一次全上。'+(good[1]?'其次观察【'+nm(good[1])+'】。':'');
   }else if(temp<40){op='市场偏冷，手里有钱也别急着买，可以挑跌得多的板块慢慢低吸，一次买一点。'}
-  else{op='先拿现金观望，等哪个板块走出明确方向再动手也不迟。'}
+  else{op='先拿现金观望，等哪个板块走出明确方向再动手也不迟。'+btLine}
   const hold=avoid.length?('手里有 '+avoid.map(nm).join('、')+' 的，可以先卖一部分落袋，别想着卖在最高点。'):'手里拿着的可以继续拿，暂时不用动。';
   const dd=dayLabel();
   const risk='截至 '+dd+'，有 '+bigCnt+' 只基金涨太急、下周可能回调，别追高；有 '+dipCnt+' 只跌得比较多，正在慢慢修复。';
@@ -1645,7 +1668,10 @@ function renderAdvice(analyzed){
   const now=new Date(),p=x=>(x<10?'0':'')+x;
   const rows=[['📅','这些建议基于哪天的数据',dd+' 收盘的数据（今天的净值晚上才公布，出来后刷新就自动更新成最新一天的）'],
     ['🌡️',dd+' 行情怎么样','<b style="color:'+tc+'">'+dd+' 那天 '+upCheng+' 成的基金在涨，市场'+tw+'（温度 '+temp+'°）</b>。收盘后算的下周看涨意愿 '+medProb+'%。'],
-    ['🧭','钱往哪流',dir],['💰','现在怎么操作',op],['🖐️','手里有基金的怎么办',hold],['⚠️','注意什么',risk],['📦','仓位建议',pos],
+    ['🧭','钱往哪流',dir],['💰','现在怎么操作',op],
+    ['📊','冲分榜的真实战绩',btOk?('过去 '+BT.w+' 周按榜买第1名：赢 '+BT.win+'/'+BT.w+' 周，次周中位 '+pct(BT.med)+'，平均 '+pct(BT.avg)+'，最惨 '+pct(BT.worst)+'。'+(BT.lmed!=null?'单独买榜内「最强」基金，次周中位 '+pct(BT.lmed)+'。':'')+'<b>当买入信号历史平均是亏的，当观察清单才有用。</b>'):'回测数据生成中，明天刷新就有'],
+    ['🛑','买错了怎么办','跌 4% 无条件撤，不补仓、不摊平；冲分榜历史最惨一周 '+pct(BT?BT.worst:-8.69)+'，所以一个板块最多投 2 成仓，别满仓赌一个方向。'],
+    ['🖐️','手里有基金的怎么办',hold],['⚠️','注意什么',risk],['📦','仓位建议',pos],
     ['🕐','结论生成时间','基于 '+dd+' 收盘数据 · '+p(now.getHours())+':'+p(now.getMinutes())+' 自动算出 · 刷新就按最新净值重算']];
   box.innerHTML=rows.map(r=>'<div class="adv-row"><span class="adv-ico">'+r[0]+'</span><div class="adv-txt"><b>'+r[1]+'</b><div>'+r[2]+'</div></div></div>').join('');
 }
